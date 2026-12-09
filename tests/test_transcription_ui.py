@@ -185,6 +185,51 @@ class TranscriptionUITests(unittest.TestCase):
         finally:
             st.cache_resource.clear()
 
+    def test_dropped_audio_file_is_transcribed_without_downloading(self):
+        st.cache_resource.clear()
+        original_uploader = st.file_uploader
+        dropped = SimpleNamespace(
+            name="我的錄音.M4A", size=4, getbuffer=lambda: memoryview(b"m4a!"),
+        )
+        seen = {}
+
+        def uploader(label, *args, key=None, **kwargs):
+            if key and key.startswith("whisper_file_"):
+                return dropped if key == "whisper_file_0" else None
+            return original_uploader(label, *args, key=key, **kwargs)
+
+        def transcribe(path, **kwargs):
+            seen["path"] = path
+            seen["bytes"] = Path(path).read_bytes()
+            return [SimpleNamespace(start=0., end=1., text="錄音")], SimpleNamespace(language="zh", duration=1.)
+
+        try:
+            with (
+                patch("streamlit.file_uploader", side_effect=uploader),
+                patch("modules.download_audio") as audio,
+                patch("modules.subtitles.list_subtitles") as listing,
+                patch("modules.WhisperTranscriber") as factory,
+            ):
+                factory.return_value.transcribe.side_effect = transcribe
+                app = AppTest.from_file(
+                    str(Path(__file__).resolve().parents[1] / "youtube_toolbox.py"),
+                    default_timeout=30,
+                ).run()
+                self.assertTrue(any("我的錄音.M4A" in x.value for x in app.info))
+                app.button(key="whisper_start").click().run()
+                self.assertEqual(len(app.exception), 0)
+                self.assertTrue(any("完成" in x.value for x in app.success))
+                self.assertEqual(seen["bytes"], b"m4a!")
+                self.assertTrue(seen["path"].endswith(".m4a"))
+                self.assertFalse(Path(seen["path"]).exists())  # Temp copy cleaned up.
+                self.assertEqual(app.session_state.transcript_title, "我的錄音")
+                audio.assert_not_called()
+                listing.assert_not_called()
+                app.button(key="whisper_drop_clear").click().run()
+                self.assertFalse(any("我的錄音" in x.value for x in app.info))
+        finally:
+            st.cache_resource.clear()
+
     def test_cc_preview_avoids_whisper_and_clears_when_url_changes(self):
         catalog = {
             "title": "測試影片", "manual": {"zh-TW": [{"name": "繁體中文"}]},

@@ -19,6 +19,7 @@ level = "error"                    # Only show errors
 headless = true
 runOnSave = true
 port = 8502
+maxUploadSize = 2048             # MB; allow long audio files dropped for transcription
 
 [browser]
 gatherUsageStats = false           # Respect user privacy

@@ -7,6 +7,7 @@ import logging
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 from collections import Counter
 from io import BytesIO
@@ -235,7 +236,116 @@ def safe_filename(name: str, fallback: str = "transcript") -> str:
     return name[:180] or fallback
 
 
+AUDIO_EXTENSIONS = [
+    "m4a", "mp3", "wav", "flac", "ogg", "opus", "aac", "wma",
+    "webm", "mp4", "mkv", "mov",
+]
+
+# Dropping a file on the transcription URL box hands it to a hidden uploader.
+# The script runs in a same-origin component iframe and listens on the page.
+AUDIO_DROP_SCRIPT = """
+<script>
+(() => {
+  const win = window.parent, doc = win.document;
+  const allowed = %s;
+  const old = win.__whisperAudioDrop;
+  if (old) for (const [type, fn] of Object.entries(old)) doc.removeEventListener(type, fn, true);
+  const box = e => e.target && e.target.closest && e.target.closest(".st-key-whisper");
+  const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+  const unmark = () => doc.querySelectorAll(".whisper-drag-over")
+    .forEach(el => el.classList.remove("whisper-drag-over"));
+  const flash = (el, cls) => { el.classList.add(cls); win.setTimeout(() => el.classList.remove(cls), 1200); };
+  const handlers = {
+    dragover(e) {
+      const el = box(e);
+      if (!el || !hasFiles(e)) return;
+      e.preventDefault();
+      const input = el.querySelector("input");
+      e.dataTransfer.dropEffect = input && input.disabled ? "none" : "copy";
+      if (!(input && input.disabled)) el.classList.add("whisper-drag-over");
+    },
+    dragleave(e) {
+      const el = box(e);
+      if (el && !el.contains(e.relatedTarget)) el.classList.remove("whisper-drag-over");
+    },
+    drop(e) {
+      const el = box(e);
+      if (!el || !hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      unmark();
+      const input = el.querySelector("input");
+      const file = e.dataTransfer.files[0];
+      if (!file || (input && input.disabled)) return;
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      if (!allowed.includes(ext)) return flash(el, "whisper-drop-reject");
+      const uploader = doc.querySelector(".st-key-whisper_drop input[type=file]");
+      if (!uploader) return;
+      const files = new win.DataTransfer();
+      files.items.add(file);
+      uploader.files = files.files;
+      uploader.dispatchEvent(new win.Event("change", { bubbles: true }));
+      flash(el, "whisper-drop-accept");
+    },
+  };
+  for (const [type, fn] of Object.entries(handlers)) doc.addEventListener(type, fn, true);
+  win.__whisperAudioDrop = handlers;
+})();
+</script>
+""" % json.dumps(AUDIO_EXTENSIONS)
+
+AUDIO_DROP_CSS = """
+<style>
+.st-key-whisper_drop { display: none !important; }
+.st-key-whisper input { transition: box-shadow .15s ease, background-color .15s ease; }
+.st-key-whisper.whisper-drag-over input {
+    box-shadow: 0 0 0 2px #3B82F6; background-color: rgba(59, 130, 246, .15);
+}
+.st-key-whisper.whisper-drop-accept input { box-shadow: 0 0 0 2px #22C55E; }
+.st-key-whisper.whisper-drop-reject input { box-shadow: 0 0 0 2px #EF4444; }
+</style>
+"""
+
+
+def clear_dropped_audio():
+    st.session_state.whisper_drop_nonce += 1
+
+
+def render_audio_drop_target():
+    """Hidden uploader fed by dropping a file on the URL box; returns the file."""
+    st.markdown(AUDIO_DROP_CSS, unsafe_allow_html=True)
+    with st.container(key="whisper_drop"):
+        uploaded = st.file_uploader(
+            "音檔", type=AUDIO_EXTENSIONS, label_visibility="collapsed",
+            key=f"whisper_file_{st.session_state.whisper_drop_nonce}",
+        )
+        components.html(AUDIO_DROP_SCRIPT, height=0)
+    if uploaded is None:
+        return None
+    col_file, col_clear = st.columns([4, 1], vertical_alignment="center")
+    col_file.info(
+        f"🎧 已載入音檔：{uploaded.name}（{uploaded.size / 1024 / 1024:.1f} MB），"
+        "按下轉錄即可辨識。"
+    )
+    col_clear.button(
+        "✖ 移除", on_click=clear_dropped_audio, key="whisper_drop_clear",
+        disabled=st.session_state.whisper_running,
+    )
+    return uploaded
+
+
+def save_uploaded_audio(uploaded) -> tuple[str, str]:
+    """Write an uploaded file to a temp path Faster-Whisper can decode."""
+    name = Path(uploaded.name)
+    with tempfile.NamedTemporaryFile(
+        prefix="yt_upload_", suffix=name.suffix.lower(), delete=False
+    ) as handle:
+        handle.write(uploaded.getbuffer())
+    return handle.name, name.stem
+
+
 _defaults = {
+    "whisper_drop_nonce": 0,
     "running": False,
     "result_df": None,
     "result_video_id": None,
@@ -410,7 +520,9 @@ with tab2:
     if notice:
         getattr(st, notice[0])(notice[1])
     url = st.text_input("YouTube 網址:", disabled=st.session_state.whisper_running, key="whisper", live="500ms")
-    render_transcription_cc_preview(url)
+    dropped_audio = render_audio_drop_target()
+    if dropped_audio is None:
+        render_transcription_cc_preview(url)
     col_language, col_batch = st.columns(2)
     with col_language:
         language_label = st.selectbox(
@@ -432,7 +544,7 @@ with tab2:
     else:
         start_slot.button("🎤 轉錄", on_click=start_whisper, key="whisper_start")
 
-    if st.session_state.whisper_running and url:
+    if st.session_state.whisper_running and url and dropped_audio is None:
         preview = st.session_state.get("whisper_cc_preview") or {}
         catalog = preview.get("catalog") if preview.get("url") == url else None
         if catalog:
@@ -480,7 +592,7 @@ with tab2:
             )
     
     if st.session_state.whisper_running:
-        if not url:
+        if not url and dropped_audio is None:
             st.session_state.transcript_notice = ("warning", "請輸入網址")
             st.session_state.whisper_running = False
         else:
@@ -489,11 +601,15 @@ with tab2:
             st.session_state.transcript_cc_error = None
             try:
                 total_started = perf_counter()
-                with st.spinner("下載影片中…"):
-                    # yt-dlp needs the original YouTube URL.  The API key is
-                    # only used for YouTube Data API comment requests and
-                    # must not be passed as the audio output path.
-                    audio_path, video_title = download_audio(url)
+                if dropped_audio is not None:
+                    with st.spinner("讀取音檔中…"):
+                        audio_path, video_title = save_uploaded_audio(dropped_audio)
+                else:
+                    with st.spinner("下載影片中…"):
+                        # yt-dlp needs the original YouTube URL.  The API key is
+                        # only used for YouTube Data API comment requests and
+                        # must not be passed as the audio output path.
+                        audio_path, video_title = download_audio(url)
                 download_seconds = perf_counter() - total_started
                 transcription_started = perf_counter()
                 progress = st.progress(0.0, text="準備轉錄…")
