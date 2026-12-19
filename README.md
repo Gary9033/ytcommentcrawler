@@ -92,7 +92,7 @@ python3 -m venv .venv
 ```
 
 ### 3. 啟動程式 (Run)
-Windows 直接執行 `Start_YouTube_Toolbox.bat`，會優先使用 `.venv`；找不到 `.venv` 時才改用名為 `whisper` 的 Conda 環境。
+Windows 直接執行 `Start_YouTube_Toolbox.bat`，會使用專案內的 `.venv`；請先完成上一步。
 
 也可以手動啟動：
 ```powershell
@@ -110,7 +110,7 @@ YouTube 經常改動，請先更新 yt-dlp，再重新啟動程式：
 
 ## 📂 檔案結構說明
 - `youtube_toolbox.py`：**合併版主程式（最推薦使用）**，包含留言分析、語音轉錄、CC 字幕與影片／音訊下載。
-- `Start_YouTube_Toolbox.bat`：Windows 啟動腳本，優先使用 `.venv`。
+- `Start_YouTube_Toolbox.bat`：Windows 啟動腳本，使用專案內的 `.venv`。
 - `requirements.txt`：所有 Python 套件的依賴清單。
 - `doc/`：存放專案展示圖片與 Logo。
 - `GEMINI.md`：提供給 AI 助手的專案開發上下文文件。
