@@ -11,13 +11,20 @@ echo Starting YouTube Toolbox...
 echo Project folder: %CD%
 echo.
 
-call :activate_conda
+if exist ".venv\Scripts\activate.bat" (
+    call ".venv\Scripts\activate.bat"
+    echo Activated virtual environment: .venv
+) else (
+    call :activate_conda
+)
 
 where streamlit >nul 2>nul
 if errorlevel 1 (
     echo Streamlit was not found in the current environment.
     echo.
-    echo Try this once in PowerShell or Anaconda Prompt:
+    echo If this project uses .venv, run:
+    echo   .venv\Scripts\python.exe -m pip install -r requirements.txt
+    echo Otherwise, in Anaconda Prompt:
     echo   conda activate %CONDA_ENV%
     echo   pip install -r requirements.txt
     echo.
@@ -26,7 +33,7 @@ if errorlevel 1 (
 )
 
 start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 3; Start-Process 'http://localhost:%APP_PORT%'"
-streamlit run "%APP_FILE%" --server.port %APP_PORT%
+python -m streamlit run "%APP_FILE%" --server.port %APP_PORT%
 
 echo.
 echo Streamlit stopped.

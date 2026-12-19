@@ -64,38 +64,53 @@ GPU 版管理指令也須加上 `-f compose.yaml -f compose.gpu.yaml`。
 以下為不使用 Docker 的安裝方式。
 
 ### 1. 複製專案 (Git Clone)
-開啟您的終端機（Terminal / PowerShell / Anaconda Prompt），執行：
+開啟您的終端機（Terminal / PowerShell），執行：
 ```bash
 git clone https://github.com/Gary9033/ytcommentcrawler.git
 cd ytcommentcrawler
 ```
 
-### 2. 使用 Conda 建立環境
-建議建立獨立環境以避免套件衝突：
+### 2. 使用 `.venv` 建立環境
+需要 **Python 3.11 以上**：新版 yt-dlp 已不支援 Python 3.10，而舊版下載 YouTube 影片時容易出現 HTTP 403。
+
+先安裝 FFmpeg（下載與轉檔）與 Node.js 或 Deno（YouTube 驗證），Windows 可執行：
+```powershell
+winget install Gyan.FFmpeg
+winget install OpenJS.NodeJS.LTS
+```
+
+重新開啟終端機，在專案目錄建立環境並安裝套件：
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Linux／macOS：
 ```bash
-# 建立並進入 Conda 環境
-conda create -n yt_monster python=3.11 -y
-conda activate yt_monster
-
-# 安裝音訊處理必備工具 (FFmpeg)
-# 語音轉錄與音訊下載功能必須安裝此工具
-conda install -c conda-forge ffmpeg -y
-
-# 安裝專案所需的 Python 套件
-pip install -r requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
 ### 3. 啟動程式 (Run)
-啟動 Streamlit 網頁介面：
-```bash
-streamlit run youtube_toolbox.py
+Windows 直接執行 `Start_YouTube_Toolbox.bat`，會優先使用 `.venv`；找不到 `.venv` 時才改用名為 `whisper` 的 Conda 環境。
+
+也可以手動啟動：
+```powershell
+.venv\Scripts\python.exe -m streamlit run youtube_toolbox.py --server.port 8502
 ```
-*啟動後，瀏覽器通常會自動開啟 `http://localhost:8501`。*
+*Linux／macOS 請改用 `.venv/bin/python`。啟動後開啟 `http://localhost:8502`。*
+
+### 下載出現 HTTP 403
+YouTube 經常改動，請先更新 yt-dlp，再重新啟動程式：
+```powershell
+.venv\Scripts\python.exe -m pip install -U "yt-dlp[default]"
+```
 
 ---
 
 ## 📂 檔案結構說明
 - `youtube_toolbox.py`：**合併版主程式（最推薦使用）**，包含留言分析、語音轉錄、CC 字幕與影片／音訊下載。
+- `Start_YouTube_Toolbox.bat`：Windows 啟動腳本，優先使用 `.venv`。
 - `requirements.txt`：所有 Python 套件的依賴清單。
 - `doc/`：存放專案展示圖片與 Logo。
 - `GEMINI.md`：提供給 AI 助手的專案開發上下文文件。
